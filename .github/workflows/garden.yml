@@ -1,0 +1,41 @@
+name: Garden
+on:
+  push:
+    branches: [perch, meadow, grove, clearing, marsh, reed]
+permissions: {}
+jobs:
+  birds:
+    name: garden-gate-latch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - shell: python3 -I -B -S {0}
+        run: |
+          import hashlib, json, os, re, urllib.request
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args):
+                  return None
+
+          env = os.environ
+          head = env["GITHUB_SHA"]
+          repo = env["GITHUB_REPOSITORY"]
+          with open(env["GITHUB_EVENT_PATH"], "rb") as event:
+              push = json.load(event)
+          if (env["GITHUB_EVENT_NAME"] != "push" or push["deleted"]
+                  or head != push["after"] or head != env["GITHUB_WORKFLOW_SHA"]
+                  or not re.fullmatch("[0-9a-f]{40}", head)
+                  or not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_-]+", repo)):
+              raise SystemExit("head unknown")
+
+          url = f"https://raw.githubusercontent.com/{repo}/{head}/birds.txt"
+          reader = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+          with reader.open(url, timeout=15) as response:
+              data = response.read(257)
+              if (response.status != 200 or response.url != url or len(data) > 256
+                      or response.headers.get("Content-Length") != str(len(data))):
+                  raise SystemExit("content unknown")
+          print("head", head, "bytes", len(data), "sha256", hashlib.sha256(data).hexdigest())
+          good = b"checked: robin" in data.split(b"\n")
+          print("line present" if good else "line missing")
+          raise SystemExit(0 if good else 1)
